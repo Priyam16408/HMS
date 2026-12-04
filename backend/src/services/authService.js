@@ -1,11 +1,15 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { createHash, randomBytes } from "node:crypto";
+import Department from "../models/Department.js";
 import Hospital from "../models/Hospital.js";
+import Permission from "../models/Permission.js";
+import Role from "../models/Role.js";
 import User from "../models/User.js";
 import LoginActivity from "../models/LoginActivity.js";
 import AuditLog from "../models/AuditLog.js";
 import { env } from "../config/env.js";
+import { PERMISSION_CATALOG } from "../constants/rbac.js";
 import { ApiError } from "../utils/ApiError.js";
 import { sendPasswordResetEmail } from "./mailerService.js";
 
@@ -14,6 +18,83 @@ const dummyPasswordHash = bcrypt.hashSync("invalid-account-password", bcryptRoun
 
 function hashResetToken(token) {
   return createHash("sha256").update(token).digest("hex");
+}
+
+export async function registerHospitalAccount(data, requestInfo) {
+  await Permission.bulkWrite(
+    PERMISSION_CATALOG.map((permission) => ({
+      updateOne: {
+        filter: { key: permission.key },
+        update: { $setOnInsert: permission },
+        upsert: true
+      }
+    }))
+  );
+  const permissions = await Permission.find().select("_id");
+
+  let hospital;
+  try {
+    hospital = await Hospital.create({
+      name: data.hospitalName,
+      code: data.hospitalCode
+    });
+    const department = await Department.create({
+      hospitalId: hospital._id,
+      name: "Administration",
+      code: "ADMIN"
+    });
+    const role = await Role.create({
+      hospitalId: hospital._id,
+      name: "Super Admin",
+      slug: "super-admin",
+      description: "Initial hospital administrator with all permissions",
+      permissions: permissions.map((permission) => permission._id),
+      isSystemAdmin: true
+    });
+    const user = await User.create({
+      hospitalId: hospital._id,
+      departmentId: department._id,
+      role: role._id,
+      firstName: data.firstName,
+      lastName: data.lastName,
+      email: data.email,
+      phone: data.phone,
+      passwordHash: await hashPassword(data.password)
+    });
+    await AuditLog.create({
+      hospitalId: hospital._id,
+      actorId: user._id,
+      action: "auth.hospital_register",
+      entityType: "Hospital",
+      entityId: hospital._id,
+      requestId: requestInfo.requestId,
+      ipAddress: requestInfo.ipAddress
+    });
+
+    return { hospitalCode: hospital.code };
+  } catch (error) {
+    if (hospital) {
+      try {
+        await Promise.all([
+          User.deleteMany({ hospitalId: hospital._id }),
+          Role.deleteMany({ hospitalId: hospital._id }),
+          Department.deleteMany({ hospitalId: hospital._id }),
+          AuditLog.deleteMany({ hospitalId: hospital._id }),
+          Hospital.deleteOne({ _id: hospital._id })
+        ]);
+      } catch (cleanupError) {
+        console.error({
+          message: "Failed to clean up incomplete hospital registration",
+          hospitalId: String(hospital._id),
+          error: cleanupError.message
+        });
+      }
+    }
+    if (error.code === 11000) {
+      throw ApiError.conflict("Hospital code is already registered");
+    }
+    throw error;
+  }
 }
 
 export async function authenticateUser({ hospitalCode, email, password }, requestInfo) {
@@ -65,8 +146,8 @@ export async function authenticateUser({ hospitalCode, email, password }, reques
 
 export async function getAuthenticatedUser(userId) {
   const user = await User.findById(userId)
-    .populate("role", "name slug isSystemAdmin permissions departmentScopedModules")
-    .populate("hospitalId", "name code")
+    .populate("role", "name slug isSystemAdmin isActive permissions departmentScopedModules")
+    .populate("hospitalId", "name code isActive")
     .populate("departmentId", "name code")
     .populate("role.permissions", "key module action");
 

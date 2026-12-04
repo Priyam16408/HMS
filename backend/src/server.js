@@ -3,11 +3,15 @@ import { Server } from "socket.io";
 import { createApp } from "./app.js";
 import { connectDatabase, disconnectDatabase } from "./config/db.js";
 import { env } from "./config/env.js";
+import { isTrustedOrigin } from "./middlewares/originMiddleware.js";
 
 const app = createApp();
 const httpServer = http.createServer(app);
 const io = new Server(httpServer, {
-  cors: { origin: env.frontendUrl, credentials: true }
+  cors: {
+    origin: (origin, callback) => callback(null, origin && isTrustedOrigin(origin) ? origin : false),
+    credentials: true
+  }
 });
 
 io.on("connection", (socket) => {

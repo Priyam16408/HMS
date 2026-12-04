@@ -2,10 +2,25 @@ import {
   authenticateUser,
   getAuthenticatedUser,
   invalidateUserSessions,
+  registerHospitalAccount,
   requestPasswordReset,
   resetPassword
 } from "../services/authService.js";
 import { clearAuthCookie, setAuthCookie } from "../utils/authCookie.js";
+
+export async function registerHospital(req, res) {
+  const result = await registerHospitalAccount(req.validated.body, {
+    requestId: req.requestId,
+    ipAddress: req.ip
+  });
+  res.status(201).json({
+    success: true,
+    data: {
+      message: "Hospital registered successfully. Sign in with your hospital code and administrator account.",
+      hospitalCode: result.hospitalCode
+    }
+  });
+}
 
 export async function login(req, res) {
   const session = await authenticateUser(req.validated.body, {

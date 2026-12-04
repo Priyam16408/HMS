@@ -2,7 +2,9 @@ import { useState } from "react";
 import { Formik, Form, Field, ErrorMessage } from "formik";
 import * as Yup from "yup";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { useForgotPasswordMutation, useLoginMutation } from "../../redux/api/hmsApi";
+import { useDispatch } from "react-redux";
+import { hmsApi } from "../../redux/api/hmsApi";
+import { apiClient } from "../../services/apiClient";
 
 const loginSchema = Yup.object({
   hospitalCode: Yup.string().trim().required("Hospital code is required"),
@@ -16,15 +18,14 @@ const forgotSchema = Yup.object({
 });
 
 function getErrorMessage(error, fallback) {
-  return error?.data?.error?.message || fallback;
+  return error?.response?.data?.error?.message || fallback;
 }
 
 export default function LoginPage() {
   const [forgotMode, setForgotMode] = useState(false);
   const [message, setMessage] = useState("");
   const [formError, setFormError] = useState("");
-  const [login, { isLoading: isLoggingIn }] = useLoginMutation();
-  const [forgotPassword, { isLoading: isSendingReset }] = useForgotPasswordMutation();
+  const dispatch = useDispatch();
   const navigate = useNavigate();
   const location = useLocation();
   const [notice, setNotice] = useState(location.state?.message || "");
@@ -32,13 +33,13 @@ export default function LoginPage() {
   async function submitLogin(values, helpers) {
     setFormError("");
     try {
-      await login({
+      await apiClient.post("/api/auth/login", {
         ...values,
         hospitalCode: values.hospitalCode.trim().toUpperCase(),
         email: values.email.trim().toLowerCase()
-      }).unwrap();
-      const destination = location.state?.from?.pathname || "/dashboard";
-      navigate(destination, { replace: true });
+      });
+      dispatch(hmsApi.util.invalidateTags(["Auth"]));
+      navigate("/dashboard", { replace: true });
     } catch (error) {
       setFormError(getErrorMessage(error, "Unable to sign in. Please try again."));
     } finally {
@@ -50,11 +51,11 @@ export default function LoginPage() {
     setFormError("");
     setMessage("");
     try {
-      const result = await forgotPassword({
+      const result = await apiClient.post("/api/auth/forgot-password", {
         hospitalCode: values.hospitalCode.trim().toUpperCase(),
         email: values.email.trim().toLowerCase()
-      }).unwrap();
-      setMessage(result.data.message);
+      });
+      setMessage(result.data.data.message);
     } catch (error) {
       setFormError(getErrorMessage(error, "Unable to request a password reset."));
     } finally {
@@ -93,8 +94,8 @@ export default function LoginPage() {
                   <Field id="forgot-email" name="email" type="email" className="form-control" autoComplete="email" />
                   <ErrorMessage name="email" component="div" className="field-error" />
                 </div>
-                <button className="btn btn-primary w-100" type="submit" disabled={isSubmitting || isSendingReset}>
-                  {isSubmitting || isSendingReset ? "Sending..." : "Send reset link"}
+                <button className="btn btn-primary w-100" type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? "Sending..." : "Send reset link"}
                 </button>
               </Form>
             )}
@@ -122,8 +123,8 @@ export default function LoginPage() {
                   <Field id="password" name="password" type="password" className="form-control" autoComplete="current-password" />
                   <ErrorMessage name="password" component="div" className="field-error" />
                 </div>
-                <button className="btn btn-primary w-100" type="submit" disabled={isSubmitting || isLoggingIn}>
-                  {isSubmitting || isLoggingIn ? "Signing in..." : "Sign in"}
+                <button className="btn btn-primary w-100" type="submit" disabled={isSubmitting}>
+                  {isSubmitting ? "Signing in..." : "Sign in"}
                 </button>
               </Form>
             )}
@@ -141,6 +142,11 @@ export default function LoginPage() {
         >
           {forgotMode ? "Back to sign in" : "Forgot password?"}
         </button>
+        {!forgotMode && (
+          <div className="small text-muted mt-2">
+            New hospital? <Link to="/register">Register here</Link>
+          </div>
+        )}
         <div className="small text-muted mt-2"><Link to="/login">Hospital Management System</Link></div>
       </section>
     </main>

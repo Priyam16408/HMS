@@ -16,6 +16,28 @@ test("login rejects malformed credentials before querying the database", async (
   assert.equal(response.body.error.code, "BAD_REQUEST");
 });
 
+test("hospital registration rejects malformed details before writing to the database", async () => {
+  const response = await request(createApp())
+    .post("/api/auth/register")
+    .set("Origin", trustedOrigin)
+    .send({ hospitalName: "Example Hospital", hospitalCode: "invalid code" });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.body.success, false);
+  assert.equal(response.body.error.code, "BAD_REQUEST");
+});
+
+test("login accepts the local Vite fallback origin in development", async () => {
+  const origin = "http://localhost:5174";
+  const response = await request(createApp())
+    .post("/api/auth/login")
+    .set("Origin", origin)
+    .send({ email: "not-an-email" });
+
+  assert.equal(response.status, 400);
+  assert.equal(response.headers["access-control-allow-origin"], origin);
+});
+
 test("mutating API requests reject an untrusted origin", async () => {
   const response = await request(createApp())
     .post("/api/auth/login")

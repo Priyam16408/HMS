@@ -1,1 +1,0 @@
-import{j as t}from"./index-DbnEBZaH.js";const s={success:"success",danger:"danger",warning:"warning",neutral:"neutral"};function r({children:a,tone:n="neutral"}){return t.jsx("span",{className:`status-badge ${s[n]||s.neutral}`,children:a})}export{r as S};
